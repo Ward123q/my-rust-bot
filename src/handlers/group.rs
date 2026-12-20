@@ -1,3 +1,4 @@
+use crate::log_to_channel;
 use crate::config::Config;
 use crate::db::{Database, ManagedChat};
 use crate::deobfuscate::normalize_text;
