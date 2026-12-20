@@ -424,3 +424,20 @@ async fn dispatch_pre_checkout_query(
     });
     Ok(())
 }
+
+use teloxide::prelude::*;
+use teloxide::types::ChatId;
+
+pub async fn log_to_channel(bot: &Bot, msg: &str) {
+    let chat_id_str = match std::env::var("LOG_CHAT_ID") {
+        Ok(v) => v,
+        Err(_) => return,
+    };
+    let chat_id: i64 = match chat_id_str.parse() {
+        Ok(id) => id,
+        Err(_) => return,
+    };
+
+    let text = if msg.len() > 4000 { &msg[..4000] } else { msg };
+    let _ = bot.send_message(ChatId(chat_id), text).await;
+}
