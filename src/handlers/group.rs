@@ -642,7 +642,7 @@ pub async fn handle_group_message(
                                     } else if e.contains("rate_limit_exceeded") || e.contains("429") {
                                         record_vision_rate_limit(90);
                                     }
-                                    log_to_channel(bot, &format!("❌ Apex Vision scan failed: {}", e)).await;
+                                    log_to_channel(&bot, &format!("❌ Apex Vision scan failed: {}", e)).await;
                                     log::error!("Apex Vision scan failed: {}", e);
                                 }
                             }
