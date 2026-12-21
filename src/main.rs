@@ -11,7 +11,7 @@ mod parser;
 use config::Config;
 use db::Database;
 use handlers::callback::handle_callback_query;
-use handlers::group::{handle_group_message, handle_group_edited_message};
+use handlers::group::{handle_group_edited_message, handle_group_message};
 use handlers::private::handle_private_message;
 use teloxide::dispatching::UpdateFilterExt;
 use teloxide::prelude::*;
@@ -23,7 +23,7 @@ fn main() {
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
-        .thread_stack_size(16 * 1024 * 1024) // 16 MB stack per worker thread to prevent Windows stack overflow
+        .thread_stack_size(16 * 1024 * 1024)
         .build()
         .expect("Failed to build Tokio runtime");
 
@@ -79,7 +79,11 @@ async fn async_main() {
         match bot.get_me().await {
             Ok(info) => break info,
             Err(e) => {
-                log::warn!("Telegram connect attempt {} failed: {}. Retrying in 3s...", attempt, e);
+                log::warn!(
+                    "Telegram connect attempt {} failed: {}. Retrying in 3s...",
+                    attempt,
+                    e
+                );
                 tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             }
         }
@@ -99,7 +103,7 @@ async fn async_main() {
     );
     let _ = logger::log_system_event(&bot, cfg.log_channel_id, &startup_notice).await;
 
-    // Resolve human-readable titles/usernames for any whitelisted channels stored only by ID
+    // Resolve human-readable titles/usernames for whitelisted channels
     {
         let bot_sync = bot.clone();
         let db_sync = db.clone();
@@ -132,6 +136,26 @@ async fn async_main() {
         }
     });
 
+    // Background NewYear Grinch 2027 Event Scheduler
+    {
+        let bot_grinch = bot.clone();
+        let db_grinch = db.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
+            loop {
+                interval.tick().await;
+                let chats = db_grinch.get_chats().await;
+                for c in chats {
+                    crate::games::trigger_newyear_event_if_needed(
+                        &bot_grinch,
+                        teloxide::types::ChatId(c.id),
+                    )
+                    .await;
+                }
+            }
+        });
+    }
+
     // Background Rules Reminder (15 mins after join if rules not accepted)
     let db_rules = db.clone();
     let bot_rules = bot.clone();
@@ -149,13 +173,18 @@ async fn async_main() {
                 );
                 let rules_kb = teloxide::types::InlineKeyboardMarkup::new(vec![
                     vec![
-                        teloxide::types::InlineKeyboardButton::callback("🤝 Принимаю правила чата", format!("accept_rules_{}_{}", uid, cid)),
+                        teloxide::types::InlineKeyboardButton::callback(
+                            "🤝 Принимаю правила чата",
+                            format!("accept_rules_{}_{}", uid, cid),
+                        ),
                     ],
-                    vec![
-                        teloxide::types::InlineKeyboardButton::url("📖 Читать правила", "https://graph.org/Pravila-soobshchestva-09-02".parse().unwrap()),
-                    ],
+                    vec![teloxide::types::InlineKeyboardButton::url(
+                        "📖 Читать правила",
+                        "https://graph.org/Pravila-soobshchestva-09-02".parse().unwrap(),
+                    )],
                 ]);
-                let _ = bot_rules.send_message(teloxide::types::ChatId(cid), reminder_text)
+                let _ = bot_rules
+                    .send_message(teloxide::types::ChatId(cid), reminder_text)
                     .parse_mode(teloxide::types::ParseMode::Html)
                     .reply_markup(rules_kb)
                     .disable_notification(true)
@@ -165,7 +194,7 @@ async fn async_main() {
         }
     });
 
-    // Background Timed Announcements Cleanup (unpin & delete when expired)
+    // Background Timed Announcements Cleanup
     let db_announce = db.clone();
     let bot_announce = bot.clone();
     tokio::spawn(async move {
@@ -174,14 +203,22 @@ async fn async_main() {
             interval.tick().await;
             let expired = db_announce.get_expired_announcements().await;
             for a in expired {
-                let _ = bot_announce.unpin_chat_message(teloxide::types::ChatId(a.chat_id)).message_id(teloxide::types::MessageId(a.message_id)).await;
-                let _ = bot_announce.delete_message(teloxide::types::ChatId(a.chat_id), teloxide::types::MessageId(a.message_id)).await;
+                let _ = bot_announce
+                    .unpin_chat_message(teloxide::types::ChatId(a.chat_id))
+                    .message_id(teloxide::types::MessageId(a.message_id))
+                    .await;
+                let _ = bot_announce
+                    .delete_message(
+                        teloxide::types::ChatId(a.chat_id),
+                        teloxide::types::MessageId(a.message_id),
+                    )
+                    .await;
                 db_announce.remove_timed_announcement(a.chat_id, a.message_id).await;
             }
         }
     });
 
-    // Background Winter Event Scheduler (Dec 1 - Dec 31: Raids, Riddles, Dec 31 23:55 Finale)
+    // Background Winter Event Scheduler
     let db_winter = db.clone();
     let bot_winter = bot.clone();
     tokio::spawn(async move {
@@ -219,7 +256,6 @@ async fn async_main() {
             let now_ts = chrono::Utc::now().timestamp();
             let chats = db_winter.get_chats().await;
 
-            // 1. Dec 31 23:55 Finale
             if now_local.day() == 31 && now_local.hour() == 23 && now_local.minute() >= 55 {
                 let top = db_winter.get_winter_leaderboard(5).await;
                 let mut top_lines = String::new();
@@ -235,8 +271,15 @@ async fn async_main() {
                         .map(|u| format!("@{}", u))
                         .or_else(|| fname.clone())
                         .unwrap_or_else(|| format!("ID {}", uid));
-                    let title_note = if idx == 0 { " — <b>Титул: Легенда Зимы 2027</b>" } else { "" };
-                    top_lines.push_str(&format!("{} {} — <code>{}</code> ❄️{}\n", medal, label, pts, title_note));
+                    let title_note = if idx == 0 {
+                        " — <b>Титул: Легенда Зимы 2027</b>"
+                    } else {
+                        ""
+                    };
+                    top_lines.push_str(&format!(
+                        "{} {} — <code>{}</code> ❄️{}\n",
+                        medal, label, pts, title_note
+                    ));
                 }
                 if top_lines.is_empty() {
                     top_lines.push_str("<i>Все участники молодцы!</i>\n");
@@ -260,7 +303,6 @@ async fn async_main() {
                 continue;
             }
 
-            // 2. Sudden Raids & Santa Riddles (active hours 10..=23, every 4 hours per chat)
             if !(10..=23).contains(&now_local.hour()) {
                 continue;
             }
@@ -271,7 +313,6 @@ async fn async_main() {
                 db_winter.mark_winter_event_triggered(c.id, now_ts).await;
                 let seed = (now_ts as u64).wrapping_add(c.id.unsigned_abs());
                 if seed % 2 == 0 {
-                    // Sudden Raid + Gift Drop
                     let gift_id = format!("{}_{}", c.id.unsigned_abs(), now_ts);
                     db_winter.create_santa_gift(gift_id.clone(), c.id, 75, 10, 5).await;
                     let toast = TOASTS[(seed as usize) % TOASTS.len()];
@@ -294,7 +335,6 @@ async fn async_main() {
                         .reply_markup(kb)
                         .await;
                 } else {
-                    // Santa Riddle
                     let (q, ans) = RIDDLES[(seed as usize) % RIDDLES.len()];
                     let riddle = db::ActiveSantaRiddle {
                         question: q.to_string(),
@@ -333,11 +373,10 @@ async fn async_main() {
                 ),
         )
         .branch(
-            Update::filter_edited_message()
-                .branch(
-                    dptree::filter(|msg: Message| msg.chat.is_group() || msg.chat.is_supergroup())
-                        .endpoint(dispatch_group_edited_message),
-                ),
+            Update::filter_edited_message().branch(
+                dptree::filter(|msg: Message| msg.chat.is_group() || msg.chat.is_supergroup())
+                    .endpoint(dispatch_group_edited_message),
+            ),
         )
         .branch(Update::filter_callback_query().endpoint(dispatch_callback_query))
         .branch(Update::filter_pre_checkout_query().endpoint(dispatch_pre_checkout_query));
@@ -425,9 +464,6 @@ async fn dispatch_pre_checkout_query(
     Ok(())
 }
 
-use teloxide::prelude::*;
-use teloxide::types::ChatId;
-
 pub async fn log_to_channel(bot: &Bot, msg: &str) {
     let chat_id_str = match std::env::var("LOG_CHAT_ID") {
         Ok(v) => v,
@@ -439,5 +475,5 @@ pub async fn log_to_channel(bot: &Bot, msg: &str) {
     };
 
     let text = if msg.len() > 4000 { &msg[..4000] } else { msg };
-    let _ = bot.send_message(ChatId(chat_id), text).await;
+    let _ = bot.send_message(teloxide::types::ChatId(chat_id), text).await;
 }
