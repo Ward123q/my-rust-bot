@@ -597,3 +597,37 @@ pub async fn handle_snowtop_cmd(bot: &Bot, msg: &Message, db: &Database) -> Resp
 
     Ok(())
 }
+// === В САМЫЙ КОНЕЦ ФАЙЛА ===
+static GRINCH_STARTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub async fn trigger_newyear_event_if_needed(
+    bot: &teloxide::Bot,
+    chat_id: teloxide::types::ChatId,
+) {
+    use std::sync::atomic::Ordering;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+
+    // 15 декабря 2026 00:00:00 UTC — 31 декабря 2026 23:59:59 UTC
+    let start: u64 = 1_797_292_800;
+    let end: u64   = 1_798_761_599;
+
+    if now < start || now > end {
+        return;
+    }
+
+    if GRINCH_STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
+    // 👇 ЗАМЕНИ НАЗВАНИЕ НА СВОЮ ФУНКЦИЮ, КОТОРАЯ ОТПРАВЛЯЕТ СООБЩЕНИЕ ПРО ЁЛКУ
+    if let Err(e) = send_grinch_event(bot, chat_id).await {
+        log::error!("Grinch event send failed: {:?}", e);
+        GRINCH_STARTED.store(false, Ordering::SeqCst);
+    }
+}
