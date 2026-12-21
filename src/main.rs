@@ -136,19 +136,29 @@ async fn async_main() {
         }
     });
 
-    // Background NewYear Grinch 2027 Event Scheduler
+       // Background NewYear Grinch 2027 Event Scheduler (все чаты)
     {
         let bot_grinch = bot.clone();
         let db_grinch = db.clone();
+        let default_chat = cfg.default_chat_id;
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
             loop {
                 interval.tick().await;
-                let chats = db_grinch.get_chats().await;
-                for c in chats {
+                let mut chat_ids: std::collections::HashSet<i64> = db_grinch
+                    .get_chats()
+                    .await
+                    .into_iter()
+                    .map(|c| c.id)
+                    .collect();
+                if default_chat != 0 {
+                    chat_ids.insert(default_chat);
+                }
+                for cid in chat_ids {
                     crate::games::trigger_newyear_event_if_needed(
                         &bot_grinch,
-                        teloxide::types::ChatId(c.id),
+                        &db_grinch,
+                        teloxide::types::ChatId(cid),
                     )
                     .await;
                 }
