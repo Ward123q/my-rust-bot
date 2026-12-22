@@ -138,6 +138,8 @@ pub enum PendingAction {
     WaitingForAdWhitelistAdd { target_chat_id: i64 },
     WaitingForAdWhitelistDel { target_chat_id: i64 },
     WaitingForCaptchaTarget { target_chat_id: i64 },
+    WaitingForCoinGrantUsername { target_chat_id: i64 },
+    WaitingForCoinGrantAmount { target_chat_id: i64, target_uid: u64, target_name: String },
     WaitingForCustomAiRules { target_chat_id: i64 },
     WaitingForAiTestPhrase { target_chat_id: i64 },
     WaitingForAiWhitelistWords { target_chat_id: i64 },

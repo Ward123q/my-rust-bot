@@ -498,7 +498,25 @@ pub async fn handle_group_message(
             if !btns_c.is_empty() {
                 ctx_parts.push(format!("Кнопки: {}", btns_c.join(" | ")));
             }
+            if let Some(reply) = msg.reply_to_message() {
+                if let Some(reply_text) = reply.text().or_else(|| reply.caption()) {
+                    let short_reply: String = reply_text.chars().take(300).collect();
+                    ctx_parts.push(format!("Сообщение, на которое отвечают: {}", short_reply));
+                }
+            }
+            let recent_ctx = get_chat_context(cid.0, None);
+            if !recent_ctx.is_empty() {
+                ctx_parts.push(format!(
+                    "Последние сообщения чата (только для понимания контекста):\n{}",
+                    recent_ctx.join("\n")
+                ));
+            }
             let vision_extra_ctx = ctx_parts.join("\n");
+            let log_content_c = if cap_c.is_empty() {
+                format!("[Медиа: {}]", desc)
+            } else {
+                format!("[Медиа: {}] | Подпись: {}", desc, cap_c)
+            };
 
             tokio::spawn(async move {
                 log::info!("Apex Vision: scanning media '{}' from {}", desc, sender_str);
@@ -581,9 +599,9 @@ pub async fn handle_group_message(
                                             || reason_low.contains("реклам"))
                                         && !["порн", "генитал", "обнаж", "интим", "расчлен", "кров", "суицид"].iter().any(|k| reason_low.contains(k));
                                     let min_vis_conf = if is_trusted_vis || trust_vis >= 85 {
-                                        0.94
+                                        0.98
                                     } else if is_severe_ai_verdict(&verdict.severity) {
-                                        0.85
+                                        0.97
                                     } else {
                                         0.90
                                     };
@@ -646,7 +664,7 @@ pub async fn handle_group_message(
                                                 severity: &verdict.severity,
                                                 user_id: from_uid.map(|u| u.0).unwrap_or(0),
                                                 user_html: &sender_str,
-                                                message_text: &format!("[Медиа: {}]", desc),
+                                                message_text: &log_content_c,
                                                 reason: &verdict.reason,
                                                 confidence: verdict.confidence,
                                                 action_taken: &action_taken_str,
@@ -1165,13 +1183,29 @@ pub async fn handle_group_message(
                                         let min_conf = groq::confidence_threshold(chat.ai_sensitivity);
                                         let ai_prov = db.get_ai_provider().await;
                                         let local_mdl = db.get_local_ai_model().await;
-                                        if let Ok(verdict) = groq::inspect_voice_transcript_with_split(
+                                        let reply_quote = msg.reply_to_message().and_then(|r| r.text().or_else(|| r.caption()));
+                                        let mut voice_ctx = get_chat_context(chat_id, reply_quote);
+                                        voice_ctx.push(format!("Отправитель голосового: {}", format_user(user)));
+                                        let feedback_ex = db.get_ai_feedback_examples().await;
+                                        let voice_opts = groq::AiInspectOptions {
+                                            provider: &ai_prov,
+                                            local_model: &local_mdl,
+                                            sensitivity: chat.ai_sensitivity,
+                                            chat_context: &voice_ctx,
+                                            custom_rules: &chat.custom_ai_rules,
+                                            whitelist_words: &chat.custom_ai_whitelist_words,
+                                            feedback_examples: &feedback_ex,
+                                            double_judge: chat.ai_double_judge,
+                                            cat_drugs: &chat.ai_cat_drugs,
+                                            cat_nazism: &chat.ai_cat_nazism,
+                                            cat_ads: &chat.ai_cat_ads,
+                                            cat_nsfw: &chat.ai_cat_nsfw,
+                                        };
+                                        if let Ok(verdict) = groq::inspect_voice_transcript_with_options(
                                             &http_client,
                                             &cfg.groq_api_key,
                                             &check_text,
-                                            chat.ai_sensitivity,
-                                            &ai_prov,
-                                            &local_mdl,
+                                            &voice_opts,
                                         ).await {
                                             if verdict.violation && verdict.confidence >= min_conf && !is_bot_admin {
                                                 let media_noun = if is_video_note { "Видео-кружочек" } else { "Голосовое сообщение" };
@@ -2459,7 +2493,7 @@ pub async fn handle_group_help_or_start(
             let is_voice_muted = db.is_voice_muted(chat_id).await;
             let stats = db.get_chat_stats(chat_id).await;
             let text = render_admin_panel_text(&chat, is_owner, user_id, &tab, &active_mutes, &active_clowns, stats);
-            let keyboard = build_group_admin_keyboard(chat_id, &chat, &tab, &active_mutes, &active_clowns, is_voice_muted);
+            let keyboard = build_group_admin_keyboard(chat_id, &chat, &tab, &active_mutes, &active_clowns, is_voice_muted, user_id);
             let _ = bot.send_message(msg.chat.id, text).parse_mode(ParseMode::Html).reply_markup(keyboard).await;
         } else {
             let text = format!(
@@ -2710,7 +2744,7 @@ pub fn render_help_users_text() -> String {
     • <code>/game</code> — Змейка 🐍 и Кости 🎲 | <code>/war @user</code> — дуэль ⚔️\n\
     • <code>/merry @user</code> / <code>/divorce</code> — свадьба и развод 💍💔\n\
     • <code>/crush @user</code> — симпатия 💘 | <code>/anon [текст]</code> — анонимка 💌\n\
-    • <code>/glass @user</code> — зеркало 1м 🪞 | <code>/cookie</code> 🥠 | <code>/grinch</code> 🎄 — 300 загадок</blockquote>\n\
+    • <code>/glass @user</code> — зеркало 1м 🪞 | <code>/cookie</code> 🥠 | <code>/grinch</code> 🎄 — операция «Гринч»</blockquote>\n\
     ⚡ <b>Экстренный вызов:</b> <code>!админ</code> или <code>/report</code> <i>(в reply)</i>".to_string()
 }
 
@@ -2879,6 +2913,7 @@ pub fn build_group_admin_keyboard(
     active_mutes: &[(u64, String, i64)],
     active_clowns: &[(u64, i64, Option<String>, String)],
     is_voice_muted: bool,
+    viewer_id: u64,
 ) -> InlineKeyboardMarkup {
     let mut rows = Vec::new();
 
@@ -2973,6 +3008,11 @@ pub fn build_group_admin_keyboard(
                 InlineKeyboardButton::callback("🚨 Штрафбат (Все)", format!("admin_tab_mutes_{}", chat_id)),
                 voice_btn,
             ]);
+            if viewer_id == crate::config::COIN_GRANT_OWNER_ID {
+                rows.push(vec![
+                    InlineKeyboardButton::callback("🪙 Выдать монеты", format!("admin_act_givecoins_{}", chat_id)),
+                ]);
+            }
             rows.push(vec![
                 InlineKeyboardButton::callback("🤡 Клоун-мод", format!("admin_act_clown_{}", chat_id)),
                 InlineKeyboardButton::callback("👑 Дворянин", format!("admin_act_polite_{}", chat_id)),
@@ -4089,7 +4129,7 @@ pub async fn refresh_admin_panel(
     let is_voice_muted = db.is_voice_muted(group_chat_id).await;
     let stats = db.get_chat_stats(group_chat_id).await;
     let text = render_admin_panel_text(&chat, is_owner, user_id, &tab, &active_mutes, &active_clowns, stats);
-    let kb = build_group_admin_keyboard(group_chat_id, &chat, &tab, &active_mutes, &active_clowns, is_voice_muted);
+    let kb = build_group_admin_keyboard(group_chat_id, &chat, &tab, &active_mutes, &active_clowns, is_voice_muted, user_id);
     if let Err(e) = bot.edit_message_text(panel_chat_id, message_id, text)
         .parse_mode(ParseMode::Html)
         .reply_markup(kb)
@@ -8432,6 +8472,23 @@ mod tests {
         assert!(is_severe_ai_verdict("nazism_or_drugs"));
         assert!(!is_severe_ai_verdict("delete_only"));
         assert!(!is_severe_ai_verdict("none"));
+    }
+
+    #[test]
+    fn test_coin_grant_button_is_only_for_owner_id() {
+        let chat = ManagedChat::default();
+        let owner_kb = build_group_admin_keyboard(
+            1,
+            &chat,
+            "actions",
+            &[],
+            &[],
+            false,
+            crate::config::COIN_GRANT_OWNER_ID,
+        );
+        let other_kb = build_group_admin_keyboard(1, &chat, "actions", &[], &[], false, 12345);
+        assert!(format!("{:?}", owner_kb).contains("admin_act_givecoins_1"));
+        assert!(!format!("{:?}", other_kb).contains("admin_act_givecoins_"));
     }
 
     #[test]

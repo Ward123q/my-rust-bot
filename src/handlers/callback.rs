@@ -3593,6 +3593,47 @@ pub async fn handle_callback_query(
     }
 
     // Quick Actions
+    if let Some(rest) = data.strip_prefix("admin_act_givecoins_") {
+        if let Ok(cid) = rest.parse::<i64>() {
+            if user_id != crate::config::COIN_GRANT_OWNER_ID {
+                let _ = bot
+                    .answer_callback_query(q.id)
+                    .text("⛔ Выдача монет доступна только владельцу бота.")
+                    .show_alert(true)
+                    .await;
+                return Ok(());
+            }
+            if !is_group_admin_or_owner(&bot, &db, &cfg, user_id, cid).await {
+                let _ = bot
+                    .answer_callback_query(q.id)
+                    .text("⛔ Нужны права администратора этого чата.")
+                    .show_alert(true)
+                    .await;
+                return Ok(());
+            }
+            db.set_pending_action(
+                user_id,
+                PendingAction::WaitingForCoinGrantUsername { target_chat_id: cid },
+            )
+            .await;
+            let prompt = "🪙 <b>ВЫДАЧА МОНЕТ</b>\n\
+                ━━━━━━━━━━━━━━━\n\
+                👤 <b>Шаг 1 из 2.</b> Кому начислить монеты?\n\n\
+                Отправьте <b>@username</b> получателя или его <b>числовой Telegram ID</b>.\n\
+                <i>Для отмены напишите «отмена».</i>";
+            let _ = bot
+                .send_message(teloxide::types::ChatId(user_id as i64), prompt)
+                .parse_mode(ParseMode::Html)
+                .await;
+            let _ = bot
+                .answer_callback_query(q.id)
+                .text("🪙 Продолжите в личке с ботом")
+                .show_alert(true)
+                .await;
+            return Ok(());
+        }
+    }
+
     if let Some(rest) = data.strip_prefix("admin_act_clown_") {
         if let Ok(cid) = rest.parse::<i64>() {
             if !is_group_admin_or_owner(&bot, &db, &cfg, user_id, cid).await {

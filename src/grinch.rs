@@ -115,15 +115,6 @@ fn format_countdown(seconds: i64) -> String {
     }
 }
 
-fn progress_bar(done: usize, total: usize, width: usize) -> String {
-    let filled = if total == 0 {
-        0
-    } else {
-        (done.min(total) * width) / total
-    };
-    format!("{}{}", "▓".repeat(filled), "░".repeat(width.saturating_sub(filled)))
-}
-
 /// Уровень → (зимние баллы, коины).
 pub fn reward_for(level: u8) -> (u32, i64) {
     match level {
@@ -191,21 +182,37 @@ pub fn check_answer(riddle_id: u32, text: &str) -> bool {
         .any(|answer| normalize_answer(answer) == guess)
 }
 
+fn grinch_cover() -> &'static str {
+    "🎄✨ <b>ОПЕРАЦИЯ «ГРИНЧ»</b> ✨🎄\n\
+     ━━━━━━━━━━━━━━━━━━━━━━\n\
+             🎄   🎁   🎄\n\
+          ❄️  НОВЫЙ ГОД  ❄️\n\
+              под угрозой…\n\
+     ━━━━━━━━━━━━━━━━━━━━━━"
+}
+
+fn grinch_lore() -> &'static str {
+    "😈 <i>Гринч пробрался в чат перед самым праздником и унёс ёлку. Он уверен, что без неё Новый год не наступит.</i>\n\n\
+     <i>Но он не учёл одного: здесь живут те, кто умеет разгадывать загадки. Каждый верный ответ возвращает празднику частичку волшебства. Слушай подсказки, отвечай первым — и помоги вернуть ёлку до полуночи.</i>"
+}
+
 pub fn render_announcement() -> String {
-    "🎄✨ <b>ОПЕРАЦИЯ «ГРИНЧ» · СТАРТ!</b> ✨🎄\n\
-     ━━━━━━━━━━━━━━━━━━━\n\
-     😈 <i>Гринч пробрался в чат и утащил праздничную ёлку! Но он оставил след — <b>300 сложных загадок</b>.</i>\n\n\
-     ╭ 📅 <b>Когда играем:</b> 23 декабря 00:00 — 31 декабря 23:59\n\
-     ├ 🧩 <b>Как играть:</b> каждые 2 часа Гринч публикует загадку. Первый, кто напишет правильный ответ в чат, забирает награду.\n\
-     ├ 🎁 <b>Награда:</b> от +10 ❄️ и +75 🪙 до +35 ❄️ и +300 🪙 — зависит от сложности.\n\
-     ╰ 💡 <b>Подсказка:</b> нажми на кнопку под загадкой.\n\n\
-     <blockquote>🕊️ <b>1 января 2027, 00:00:</b> новогодняя амнистия — все варны и временные ограничения обнулятся. <b>Баны остаются в силе.</b></blockquote>\n\
-     ❄️ <i>Время Израиля (UTC+2). Напиши свой ответ прямо в чат — удачи, спасатель Нового года!</i>".to_string()
+    format!(
+        "{}\n\n{}\n\n\
+         ╭ 📅 <b>Когда играем:</b> 23 декабря 00:00 — 31 декабря 23:59\n\
+         ├ 🧩 <b>Как играть:</b> Гринч будет подкидывать загадки в чат. Первый, кто напишет правильный ответ, забирает награду.\n\
+         ├ 🎁 <b>Награда:</b> от +10 ❄️ и +75 🪙 до +35 ❄️ и +300 🪙 — зависит от сложности.\n\
+         ╰ 💡 <b>Подсказка:</b> нажми на кнопку под загадкой.\n\n\
+         <blockquote>🕊️ <b>1 января 2027, 00:00:</b> новогодняя амнистия — все варны и временные ограничения обнулятся. <b>Баны остаются в силе.</b></blockquote>\n\
+         ❄️ <i>Время Израиля (UTC+2). Напиши свой ответ прямо в чат — удачи, спасатель Нового года!</i>",
+        grinch_cover(),
+        grinch_lore()
+    )
 }
 
 fn render_riddle_message(riddle: &GrinchRiddle, points: u32, coins: i64) -> String {
     format!(
-        "🎄❄️ <b>ОПЕРАЦИЯ «ГРИНЧ» · ЗАГАДКА #{}/{}</b> ❄️🎄\n\
+        "🎄❄️ <b>ОПЕРАЦИЯ «ГРИНЧ» · ЗАГАДКА #{}</b> ❄️🎄\n\
          ━━━━━━━━━━━━━━━━━━━\n\
          😈 <i>Гринч снова что-то спрятал! Разгадай — и праздник останется твоим.</i>\n\n\
          🏷 <b>Тема:</b> {}  ·  <b>Сложность:</b> {}\n\n\
@@ -213,7 +220,6 @@ fn render_riddle_message(riddle: &GrinchRiddle, points: u32, coins: i64) -> Stri
          🎁 <b>Награда:</b> +{} ❄️ и +{} 🪙\n\
          ✍️ <i>Пиши ответ в чат. Первый правильный ответ забирает всё!</i>",
         riddle.id,
-        TOTAL_RIDDLES,
         esc(&riddle.topic),
         level_badge(riddle.level),
         esc(&riddle.q),
@@ -255,13 +261,12 @@ pub fn render_solved_riddle_message(
 ) -> String {
     let topic = riddle.map(|r| r.topic.as_str()).unwrap_or("Загадка");
     format!(
-        "✅ <b>ЗАГАДКА #{}/{} РАЗГАДАНА!</b>\n\
+        "✅ <b>ЗАГАДКА #{} РАЗГАДАНА!</b>\n\
          ━━━━━━━━━━━━━━━━━━━\n\
          🏆 <b>Победитель:</b> {}  ·  <i>{}</i>\n\
          💡 <b>Ответ:</b> <code>{}</code>\n\
          🎁 <b>Награда:</b> +{} ❄️ и +{} 🪙",
         result.riddle_id,
-        TOTAL_RIDDLES,
         user_html,
         esc(topic),
         esc(&result.correct_answer),
@@ -361,7 +366,6 @@ pub async fn render_panel(db: &Database, chat_id: i64, user_id: u64) -> String {
     let end = event_end_ts();
     let phase = phase_at(now);
     let active = db.get_grinch_riddle(chat_id).await;
-    let issued = db.get_grinch_issued_count(chat_id).await;
     let user_solved = db.get_grinch_solved_count(user_id).await;
     let top = db.get_grinch_leaderboard(5).await;
     let amnesty_done = db.is_grinch_amnesty_done().await;
@@ -379,19 +383,14 @@ pub async fn render_panel(db: &Database, chat_id: i64, user_id: u64) -> String {
     };
 
     let mut out = format!(
-        "🎄✨ <b>ОПЕРАЦИЯ «ГРИНЧ» · ШТАБ СПАСЕНИЯ ПРАЗДНИКА</b> ✨🎄\n\
-         ━━━━━━━━━━━━━━━━━━━\n\
+        "{}\n\n{}\n\n\
          {}\n\
-         📅 <b>Окно ивента:</b> 23.12.2026 00:00 — 31.12.2026 23:59 <i>(UTC+2)</i>\n\
-         🧩 <b>Банк:</b> {} уникальных загадок · 3 уровня сложности\n\
-         📦 <b>Гринч уже достал из мешка:</b> <code>{}/{}</code>  {}\n\
+         📅 <b>Окно ивента:</b> 23–31 декабря · <i>время Израиля (UTC+2)</i>\n\
          🏆 <b>Твои победы:</b> <code>{}</code>\n\n\
          <b>Топ охотников за праздником:</b>\n{}",
+        grinch_cover(),
+        grinch_lore(),
         status_line,
-        TOTAL_RIDDLES,
-        issued.min(TOTAL_RIDDLES),
-        TOTAL_RIDDLES,
-        progress_bar(issued, TOTAL_RIDDLES, 10),
         user_solved,
         render_leaderboard(&top)
     );
@@ -718,6 +717,14 @@ mod tests {
         assert!(!check_answer(1, ""));
         let all_ok = all_riddles().iter().all(|r| check_answer(r.id, &r.a[0]));
         assert!(all_ok, "каждый основной ответ должен приниматься");
+    }
+
+    #[test]
+    fn cover_is_story_driven_without_riddle_count() {
+        let announcement = render_announcement();
+        assert!(announcement.contains("ОПЕРАЦИЯ «ГРИНЧ»"));
+        assert!(!announcement.contains("300 загадок"));
+        assert!(!announcement.contains("300+"));
     }
 
     #[test]
