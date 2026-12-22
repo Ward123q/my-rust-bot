@@ -224,6 +224,26 @@ pub async fn handle_group_message(
         }
     }
 
+    // 🎄 Grinch event: accept the first correct answer typed in the chat.
+    if let Some(from_user) = msg.from.as_ref() {
+        if !from_user.is_bot {
+            if let Some(solved) = db.try_solve_grinch_riddle(chat_id, from_user.id.0, raw_text).await {
+                let user_str = format_user(from_user);
+                let riddle = crate::grinch::riddle(solved.riddle_id);
+                if solved.message_id != 0 {
+                    let edited = crate::grinch::render_solved_riddle_message(&user_str, &solved, riddle);
+                    let _ = bot
+                        .edit_message_text(msg.chat.id, MessageId(solved.message_id), edited)
+                        .parse_mode(ParseMode::Html)
+                        .reply_markup(InlineKeyboardMarkup::default())
+                        .await;
+                }
+                let win_msg = crate::grinch::render_solved_message(&user_str, &solved, riddle);
+                let _ = bot.send_message(msg.chat.id, win_msg).parse_mode(ParseMode::Html).await;
+            }
+        }
+    }
+
     // Direct insult check to Apex (only if starts with "апекс " or "apex ")
     let lower_text = raw_text.to_lowercase();
     if lower_text.starts_with("апекс ") || lower_text.starts_with("apex ") {
@@ -1284,7 +1304,7 @@ pub async fn handle_group_message(
                     return Ok(());
                 }
                 ActionType::Tree => {
-                    handle_tree_command(&bot, &msg).await?;
+                    handle_tree_command(&bot, &msg, &db, from_user.id.0).await?;
                     return Ok(());
                 }
                 ActionType::Cookie => {
@@ -2690,7 +2710,7 @@ pub fn render_help_users_text() -> String {
     • <code>/game</code> — Змейка 🐍 и Кости 🎲 | <code>/war @user</code> — дуэль ⚔️\n\
     • <code>/merry @user</code> / <code>/divorce</code> — свадьба и развод 💍💔\n\
     • <code>/crush @user</code> — симпатия 💘 | <code>/anon [текст]</code> — анонимка 💌\n\
-    • <code>/glass @user</code> — зеркало 1м 🪞 | <code>/cookie</code> 🥠 | <code>/tree</code> 🎄</blockquote>\n\
+    • <code>/glass @user</code> — зеркало 1м 🪞 | <code>/cookie</code> 🥠 | <code>/grinch</code> 🎄 — 300 загадок</blockquote>\n\
     ⚡ <b>Экстренный вызов:</b> <code>!админ</code> или <code>/report</code> <i>(в reply)</i>".to_string()
 }
 
@@ -4097,7 +4117,7 @@ pub fn render_user_menu_text(user: &teloxide::types::User) -> String {
         <blockquote>🎮 <b>Игры, Движ и Звуковые мемы</b>\n\
         • <code>/game</code> — Змейка 🐍 / Кости 🎲 | <code>/war @user</code> — дуэль ⚔️\n\
         • <code>апекс снежок @user</code> ❄️ | <code>/merry</code> 💍 | <code>/crush</code> 💘\n\
-        • <code>/anon</code> 💌 | <code>/glass</code> 🪞 | <code>/cookie</code> 🥠 | <code>/tree</code> 🎄\n\
+        • <code>/anon</code> 💌 | <code>/glass</code> 🪞 | <code>/cookie</code> 🥠 | <code>/grinch</code> 🎄 — операция «Гринч»\n\
         • <code>/sfx</code>: <code>bruh</code> · <code>airhorn</code> · <code>fart</code> · <code>bass</code> 🔊</blockquote>\n\
         🛡️ <b>Админам:</b> <code>/settings</code> или <code>апекс</code>\n\
         👇 <i>Быстрый запуск по кнопкам ниже:</i>",
@@ -4109,7 +4129,7 @@ pub fn build_group_user_keyboard(chat_id: i64) -> InlineKeyboardMarkup {
     InlineKeyboardMarkup::new(vec![
         vec![
             InlineKeyboardButton::callback("🥠 Печенье 2027", "user_cookie".to_string()),
-            InlineKeyboardButton::callback("🎄 Ёлка и Гринч", "user_tree".to_string()),
+            InlineKeyboardButton::callback("🎄 Операция «Гринч»", "user_tree".to_string()),
         ],
         vec![
             InlineKeyboardButton::callback("🎧 Муз. Плеер", "user_track_help".to_string()),
@@ -4132,38 +4152,6 @@ pub fn build_group_user_keyboard(chat_id: i64) -> InlineKeyboardMarkup {
             InlineKeyboardButton::callback("🔐 Панель управления", format!("admin_login_{}", chat_id)),
         ],
     ])
-}
-
-pub fn render_tree_text() -> String {
-    let now = Utc::now().timestamp();
-    let event_start = chrono::NaiveDate::from_ymd_opt(2026, 12, 15)
-        .and_then(|d| d.and_hms_opt(0, 0, 0))
-        .map(|dt| dt.and_utc().timestamp())
-        .unwrap_or(1797292800);
-
-    let diff = event_start - now;
-    let countdown_str = if diff > 0 {
-        let days = diff / 86400;
-        let hours = (diff % 86400) / 3600;
-        let mins = (diff % 3600) / 60;
-        format!("<b>{} дн. {} ч. {} мин.</b>", days, hours, mins)
-    } else {
-        "🔥 <b>ИВЕНТ НАЧАЛСЯ! ГРИНЧ УКРАЛ ЁЛКУ!</b>".to_string()
-    };
-
-    format!(
-        "🎄 <b>НОВОГОДНЯЯ ЁЛКА · ГРИНЧ 2027</b> ❄️\n\
-        ━━━━━━━━━━━━━━━\n\
-        ╭ 🌲 <b>Статус:</b> В безопасности на главной площади\n\
-        ├ ⏳ <b>До старта ивента:</b> {}\n\
-        ╰ 📅 <b>Начало операции:</b> 15 декабря 2026 (00:00 UTC)\n\n\
-        <blockquote>📜 <b>Сюжет и награды:</b>\n\
-        • 😈 <b>15 Декабря:</b> Гринч похитит праздничную ёлку чата!\n\
-        • 🎁 <b>15–25 Декабря:</b> квесты всей группой на спасение шаров, гирлянд и подарков.\n\
-        • 🕊️ <b>31 Декабря 00:00:</b> Новогодняя амнистия! Сгорят все муты, варны и баны за период с 15 по 31 декабря.</blockquote>\n\
-        ❄️ <i>Готовьтесь к спасению Нового Года всей командой!</i>",
-        countdown_str
-    )
 }
 
 pub fn render_santa_text_with_stats(
@@ -4211,12 +4199,13 @@ pub fn render_santa_text() -> String {
     render_santa_text_with_stats(0, &[])
 }
 
-pub async fn handle_tree_command(bot: &Bot, msg: &Message) -> ResponseResult<()> {
-    let text = render_tree_text();
-    let kb = InlineKeyboardMarkup::new(vec![vec![
-        InlineKeyboardButton::callback("❌ Закрыть", "close_panel".to_string()),
-    ]]);
-    let _ = bot.send_message(msg.chat.id, text).parse_mode(ParseMode::Html).reply_markup(kb).await;
+pub async fn handle_tree_command(
+    bot: &Bot,
+    msg: &Message,
+    db: &Database,
+    user_id: u64,
+) -> ResponseResult<()> {
+    let _ = crate::grinch::send_panel(bot, db, msg.chat.id.0, user_id).await;
     Ok(())
 }
 
